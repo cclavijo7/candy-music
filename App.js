@@ -229,7 +229,7 @@ export default function App() {
   const [sortOrder, setSortOrder] = useState('asc');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
-  //Pantalla actica de Candy Music
+  //Pantalla actica de Alessia Music
   const [activeScreen, setActiveScreen] = useState('player');
   const favoriteSongs = songs.filter((song) =>
     favoriteSongIds.includes(song.id)
@@ -559,7 +559,7 @@ const clearLibrary = async () => {
 const confirmClearLibrary = () => {
   Alert.alert(
     'Limpiar biblioteca',
-    '¿Quieres quitar todas las canciones y favoritos de Candy Music? Los archivos de audio permaneceran en tu teléfono.',
+    '¿Quieres quitar todas las canciones y favoritos de Alessia Music? Los archivos de audio permaneceran en tu teléfono.',
     [
       {
         text: 'Cancelar',
@@ -582,7 +582,7 @@ const confirmClearLibrary = () => {
 
     const loadSavedLibrary = async () => {
 
-      // PRIMERO: preparar la carpeta de Candy Music.
+      // PRIMERO: preparar la carpeta de Alessia Music.
       try {
         musicDirectory.create({
           idempotent: true,
@@ -698,7 +698,7 @@ const confirmClearLibrary = () => {
     if (!libraryReady) {
       Alert.alert(
         'Bilbioteca no disponible todavía',
-        'Esperar a que Candy Music termine de recuperar tu biblioteca antes de importar canciones.'
+        'Esperar a que Alessia Music termine de recuperar tu biblioteca antes de importar canciones.'
       );
 
       return;
@@ -759,7 +759,7 @@ const confirmClearLibrary = () => {
           fileName
         );
 
-        // Copiar el audio a la carpeta privada de Candy Music.
+        // Copiar el audio a la carpeta privada de Alessia Music.
         await sourceFile.copy(destinationFile);
 
         // Verificar que la copia realmente exista.
@@ -1412,7 +1412,7 @@ const confirmClearLibrary = () => {
         >
 
         <View style={styles.header}>
-          <Text style={styles.title}>CANDY MUSIC</Text>
+          <Text style={styles.title}>ALESSIA MUSIC</Text>
           <Text style={styles.subtitle}>Tu música, a tu manera.</Text>
         </View>
 
@@ -1454,7 +1454,7 @@ const confirmClearLibrary = () => {
               accessibilityLabel="Abrir reproductor completo"
             >
               <Text style={styles.miniPlayerTitle} numberOfLines={1}>
-                {currentSong?.name || songTitle || 'Candy Music'}
+                {currentSong?.name || songTitle || 'Alessia Music'}
               </Text>
 
               <Text style={styles.miniPlayerArtist} numberOfLines={1}>
@@ -2012,7 +2012,7 @@ const confirmClearLibrary = () => {
                     onPress={confirmClearLibrary}
                     accessibilityRole="button"
                     accessibilityLabel="Limpiar biblioteca"
-                    accessibilityHint="Quitar las canciones y favoritos de Candy Music, sin borrar los archivos del teléfono"
+                    accessibilityHint="Quitar las canciones y favoritos de Alessia Music, sin borrar los archivos del teléfono"
                   >
                     <View style={styles.libraryOptionIcon}>
                       <Ionicons
