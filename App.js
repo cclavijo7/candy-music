@@ -1696,8 +1696,8 @@ const confirmClearLibrary = () => {
             {/* SHUFFLE */}
             <Pressable
               style={[
-                styles.repeatButton,
-                shuffleEnabled && styles.repeatButtonActive,
+                styles.controlButton,
+                shuffleEnabled && styles.controlButtonActive,
               ]}
               onPress={toggleShuffle}
               accessibilityRole="button"
@@ -1709,21 +1709,21 @@ const confirmClearLibrary = () => {
             >
               <Ionicons
                 name="shuffle"
-                size={22}
+                size={21}
                 color={shuffleEnabled ? '#FFFFFF' : '#B9A9D5'}
               />
             </Pressable>
 
             {/* CANCIÓN ANTERIOR*/ }
             <Pressable
-              style={styles.skipButton}
+              style={styles.controlButton}
               onPress={playPreviousSong}
               accessibilityRole="button"
               accessibilityLabel="Canción anterior"
             >
               <Ionicons
                 name="play-skip-back"
-                size={23}
+                size={22}
                 color="#FFFFFF"
               />
             </Pressable>
@@ -1757,14 +1757,14 @@ const confirmClearLibrary = () => {
 
             {/* CANCIÓN SIGUIENTE */}
             <Pressable
-              style={styles.skipButton}
+              style={styles.controlButton}
               onPress={playNextSong}
               accessibilityRole="button"
               accessibilityLabel="Canción siguiente"
             >
                 <Ionicons
                   name="play-skip-forward"
-                  size={23}
+                  size={22}
                   color="#FFFFFF"
                 />
             </Pressable>
@@ -1772,13 +1772,11 @@ const confirmClearLibrary = () => {
             {/* REPETIR */}
             <Pressable
               style={[
-                styles.utilityButton,
-              repeatEnabled && styles.repeatButtonActive
+                styles.controlButton,
+              repeatEnabled && styles.controlButtonActive,
             ]}
               onPress={() => {
                 const newRepeatValue = !repeatEnabled;
-
-                console.log('Botón repetición pulsado', newRepeatValue);
                 setRepeatEnabled(newRepeatValue);
               }}
               accessibilityRole="button"
@@ -1788,7 +1786,7 @@ const confirmClearLibrary = () => {
             >
               <Ionicons
                 name="repeat"
-                size={22}
+                size={21}
                 color={repeatEnabled ? '#FFFFFF' : '#B9A9D5'}
               />
             </Pressable>
@@ -2427,10 +2425,11 @@ const confirmClearLibrary = () => {
                   const isCurrentSong = item.id === currentSongId;
 
                   return (
-                    <View style={styles.songRow}>
+                    <View style={[styles.songRow, styles.librarySongRow]}>
                       <Pressable
                         style={[
                           styles.songItem,
+                          styles.librarySongItem,
                           isCurrentSong && styles.songItemActive,
                           { flex: 1 },
                         ]}
@@ -2467,22 +2466,30 @@ const confirmClearLibrary = () => {
                         <View style={styles.songItemInfo}>
                           <Text
                             style={[
-                              styles.songItemText,
+                              styles.librarySongTitle,
                               isCurrentSong && styles.songItemTextActive,
                             ]}
                             numberOfLines={1}
+                            ellipsizeMode="tail"
                           >
                             {item.name}
                           </Text>
 
-                          <Text style={styles.sonItemArtist} numberOfLines={1}>
+                          <Text
+                            style={styles.librarySongArtist}
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                          >
                             {item.artist || 'Artista desconocido'}
                           </Text>
                         </View>
                       </Pressable>
 
                       <Pressable
-                        style={styles.removeSongButton}
+                        style={[
+                          styles.removeSongButton,
+                          styles.libraryRemoveSongButton,
+                        ]}
                         onPress={() => {
                           if (selectedLibrary === 'favorites') {
                             toggleFavorite(item.id);
@@ -2871,35 +2878,35 @@ const confirmClearLibrary = () => {
       alignItems: 'center',
       justifyContent: 'space-between',
       backgroundColor: '#191724',
-      borderRadius: 26,
+      borderRadius: 28,
       borderWidth: 1,
-      borderColor: '#393448',
+      borderColor: '#494064',
       paddingHorizontal: 5,
       paddingVertical: 5,
-      marginTop: 10,
-      marginBottom: 4,
+      marginTop: 12,
+      marginBottom: 8,
       gap: 3,
-      shadowColor: '#000000',
+      shadowColor: '#8B5CF6',
       shadowOffset: { width: 0, height: 5 },
-      shadowOpacity: 0.22,
-      shadowRadius: 10,
-      elevation: 6,
+      shadowOpacity: 0.16,
+      shadowRadius: 12,
+      elevation: 7,
     },
     bottomNavigationItem: {
       flex: 1,
       minWidth: 0,
-      minHeight: 60,
+      minHeight: 58,
       alignItems: 'center',
       justifyContent: 'center',
       paddingVertical: 6,
-      borderRadius: 22,
+      borderRadius: 23,
       gap: 4,
     },
     bottomNavigationItemActive: {
       flex: 1.25,
       backgroundColor: '#302641',
       borderWidth: 1,
-      borderColor: '#4B3C62',
+      borderColor: '#6B568F',
     },
     bottomNavigationIcon: {
       color: '#9693A8',
@@ -2918,29 +2925,41 @@ const confirmClearLibrary = () => {
     },
     favoriteTabs: {
       flexDirection: 'row',
-      backgroundColor: '#10101C',
-      borderRadius: 12,
-      padding: 3,
+      backgroundColor: '#191724',
+      borderRadius: 15,
+      padding: 4,
       marginTop: -4,
       marginBottom: 14,
+      borderWidth: 1,
+      borderColor: '#393448',
     },
     favoriteTab: {
       flex: 1,
-      paddingVertical: 9,
+      minHeight: 42,
+      paddingVertical: 10,
+      paddingHorizontal: 8,
       alignItems: 'center',
-      borderRadius: 9,
+      justifyContent: 'center',
+      borderRadius: 11,
     },
     favoriteTabActive: {
-      backgroundColor: '#51436F',
+      backgroundColor: '#302641',
+      borderWidth: 1,
+      borderColor: '#6B568F',
+      shadowColor: '#A78BFA',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.16,
+      shadowRadius: 5,
+      elevation: 2,
     },
     favoriteTabText: {
       color: '#B9B9CC',
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
     },
     favoriteTabTextActive: {
-      color: '#FFFFFF',
-      fontWeight: 'bold',
+      color: '#E9DFFF',
+      fontWeight: '700',
     },
     libraryHeader: {
       width: '100%',
@@ -2957,12 +2976,12 @@ const confirmClearLibrary = () => {
     libraryHeaderActions: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 7,
+      gap: 8,
     },
     headerIconButton: {
-      width: 38,
-      height: 38,
-      borderRadius: 13,
+      width: 40,
+      height: 40,
+      borderRadius: 14,
       backgroundColor: '#29243B',
       borderWidth: 1,
       borderColor: '#51436F',
@@ -2972,16 +2991,22 @@ const confirmClearLibrary = () => {
     headerIconButtonActive: {
       backgroundColor: '#51436F',
       borderColor: '#A78BFA',
+      shadowColor: '#A78BFA',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.18,
+      shadowRadius: 5,
+      elevation: 3,
     },
     headerIconText: {
       color: '#C4B5FD',
-      fontSize: 25,
+      fontSize: 24,
       fontWeight: '600',
     },
     headerSortText: {
       color: '#E9DFFF',
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: '700',
+      letterSpacing: 0.2,
     },
     libraryPrimaryActions: {
       width: '100%',
@@ -3001,9 +3026,9 @@ const confirmClearLibrary = () => {
       borderWidth: 2,
       borderColor: '#A78BFA',
       shadowColor: '#A78BFA',
-      shadowOpacity: 0.9,
-      shadowRadius: 14,
-      elevation: 8,
+      shadowOpacity: 0.48,
+      shadowRadius: 10,
+      elevation: 5,
     },
     importPrimaryButton: {
       width: '62%',
@@ -3313,24 +3338,23 @@ const confirmClearLibrary = () => {
       minHeight: 0,
     },
     albumSongItem: {
-      paddingVertical: 12,
-      paddingHorizontal: 10,
-      gap: 13,
-      marginBottom: 10,
-      backgroundColor: '#211D32',
-      borderWidth: 1,
-      borderColor: '#39304F',
+      paddingVertical: 10,
+      paddingHorizontal: 8,
+      gap: 12,
+      marginBottom: 0,
+      backgroundColor: 'transparent',
+      borderWidth: 0,
     },
     albumSongArtwork: {
-      width: 62,
-      height: 62,
-      borderRadius: 11,
+      width: 52,
+      height: 52,
+      borderRadius: 10,
       backgroundColor: '#302448',
     },
     albumSongArtworkFallback: {
-      width: 62,
-      height: 62,
-      borderRadius: 11,
+      width: 58,
+      height: 58,
+      borderRadius: 10,
       backgroundColor: '#302448',
       borderWidth: 1,
       borderColor: '#51436F',
@@ -3354,38 +3378,38 @@ const confirmClearLibrary = () => {
     },
     albumGridRow: {
       justifyContent: 'space-between',
-      marginBottom: 14,
+      marginBottom: 12,
     },
     albumCard: {
       width: '48.5%',
       backgroundColor: '#211B32',
       borderRadius: 20,
       borderWidth: 1,
-      borderColor: '#453A5D',
+      borderColor: '#494064',
       padding: 9,
       marginBottom: 2,
       overflow: 'hidden',
-      shadowColor: '#000000',
+      shadowColor: '#8B5CF6',
       shadowOffset: {
         width: 0,
-        height: 4,
+        height: 3,
       },
-      shadowOpacity: 0.20,
-      shadowRadius: 9,
+      shadowOpacity: 0.13,
+      shadowRadius: 8,
       elevation: 4,
     },
     albumCardArtwork: {
       width: '100%',
       aspectRatio: 1,
-      borderRadius: 14,
+      borderRadius: 13,
       backgroundColor: '#302448',
       borderWidth: 1,
-      borderColor: '#493D62',
+      borderColor: '#51436F',
     },
     albumCardArtworkFallback: {
       width: '100%',
       aspectRatio: 1,
-      borderRadius: 12,
+      borderRadius: 13,
       backgroundColor: '#29213D',
       borderWidth: 1,
       borderColor: '#51436F',
@@ -3394,17 +3418,17 @@ const confirmClearLibrary = () => {
       overflow: 'hidden',
     },
     albumCardInfo: {
-      paddingTop: 11,
+      paddingTop: 12,
       paddingHorizontal: 3,
-      paddingBottom: 6,
-      minHeight: 106,
+      paddingBottom: 7,
+      minHeight: 108,
     },
     albumcardName: {
-      color: '#FFFFFF',
-      fontSize: 14,
+      color: '#F5F1FF',
+      fontSize: 14.5,
       fontWeight: '700',
-      lineHeight: 19,
-      minHeight: 38,
+      lineHeight: 20,
+      minHeight: 40,
     },
     albumCardArtist: {
       color: '#B9A9D5',
@@ -3413,14 +3437,14 @@ const confirmClearLibrary = () => {
       marginTop: 4,
     },
     albumCardCount: {
-      color: '#D8C9F5',
-      fontSize: 10,
+      color: '#DDD0FA',
+      fontSize: 10.5,
       fontWeight: '600',
-      marginTop: 8,
+      marginTop: 9,
       backgroundColor: '#3A3150',
-      paddingHorizontal: 9,
+      paddingHorizontal: 10,
       paddingVertical: 5,
-      borderRadius: 8,
+      borderRadius: 9,
       alignSelf: 'flex-start',
       overflow: 'hidden',
     },
@@ -3476,6 +3500,18 @@ const confirmClearLibrary = () => {
       paddingVertical: 12,
       justifyContent: 'center',
       alignItems: 'center',
+    },
+    libraryRemoveSongButton: {
+      width: 42,
+      height: 42,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      borderRadius: 13,
+      backgroundColor: '#29243B',
+      borderWidth: 1,
+      borderColor: '#51436F',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     removeSongButtonText: {
       color: '#A78BFA',
@@ -3541,6 +3577,31 @@ const confirmClearLibrary = () => {
       paddingVertical: 9,
       paddingHorizontal: 8,
       borderRadius: 11,
+    },
+    librarySongRow: {
+      paddingHorizontal: 3,
+      borderBottomWidth: 1,
+      borderBottomColor: '#302D46',
+    },
+    librarySongItem: {
+      flex: 1,
+      minWidth: 0,
+      paddingVertical: 11,
+      paddingHorizontal: 8,
+      gap: 13,
+    },
+    librarySongTitle: {
+      color: '#E2DFF0',
+      fontSize: 14.5,
+      fontWeight: '600',
+      lineHeight: 19,
+    },
+    librarySongArtist: {
+      color: '#A99BBF',
+      fontSize: 11.5,
+      fontWeight: '500',
+      marginTop: 4,
+      lineHeight: 15,
     },
     songItemActive: {
       backgroundColor: '#302747',
@@ -3754,52 +3815,31 @@ const confirmClearLibrary = () => {
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 0,
-      gap: 12,
+      gap: 10,
       marginTop: 20,
       marginBottom: 4,
     },
-    utilityButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+    controlButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
       backgroundColor: '#29243B',
       borderWidth: 1,
       borderColor: '#51436F',
       alignItems: 'center',
       justifyContent: 'center',
     },
-    repeatButtonText: {
-      fontSize: 25,
-      color: '#C4B5FD',
-      fontWeight: '600',
-    },
-    shuffleButtonText: {
-      fontSize: 25,
-      lineHeight: 29,
-      color: '#C4B5FD',
-      fontWeight: '600',
-      textAlign: 'center',
-      includeFontPadding: false,
-      transform: [{ translateY: 2 }],
-    },
-    repeatButtonActive: {
+    controlButtonActive: {
       backgroundColor: '#51436F',
       borderColor: '#A78BFA',
-    },
-    skipButton: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
-      backgroundColor: '#302448',
-      borderWidth: 1,
-      borderColor: '#51436F',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    skipButtonText: {
-      color: '#E9DFFF',
-      fontSize: 18,
-      fontWeight: '700',
+      shadowColor: '#A78BFA',
+      shadowOffset: {
+        width: 0,
+        height: 2,
+      },
+      shadowOpacity: 0.22,
+      shadowRadius: 5,
+      elevation: 3,
     },
     playButton: {
       width: 68,
