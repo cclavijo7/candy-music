@@ -3,7 +3,6 @@ import { getAudioMetadata } from "@missingcore/audio-metadata";
 import { useEffect, useRef, useState } from "react";
 import { Directory, File, Paths } from "expo-file-system";
 import { getDocumentAsync } from "expo-document-picker";
-import { AssetField, MediaType, Query, requestPermissionsAsync } from "expo-media-library";
 import { StatusBar } from "expo-status-bar";
 import { Alert, Animated, Easing, FlatList, Image,  Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Slider from "@react-native-community/slider";
@@ -15,36 +14,73 @@ const musicDirectory = new Directory(Paths.document, 'candy-music-library');
 const libraryFile = new File(musicDirectory, 'library.json');
 const favoritesFile = new File(musicDirectory, 'favorites.json');
 
-const saveLibrary = (songsToSave) => {
+const saveJsonFile = async (file, data, label) => {
+  let tempFile;
+
   try {
-    if (!libraryFile.exists) {
-      libraryFile.create({ intermediates: true });
+    if (!Array.isArray(data)) {
+      throw new Error(`${label}: los datos no tienen un formato válido.`);
     }
 
-    libraryFile.write(JSON.stringify(songsToSave, null, 2));
+    musicDirectory.create({
+      idempotent: true,
+      intermediates: true,
+    });
 
-    console.log('Biblioteca guardada:', songsToSave.length, 'canciones');
+    const serializedData = JSON.stringify(data, null, 2);
+
+    // primero escribimos en un archivo temporal.
+    tempFile = new File(musicDirectory, `${file.name}.tmp`);
+
+    tempFile.create({
+      intermediates: true,
+      overwrite: true,
+    });
+
+    await tempFile.write(serializedData);
+
+    // Verificar que el contenido se haya guardado correctamente.
+    const savedContent = await tempFile.text();
+
+    if (savedContent !== serializedData) {
+      throw new Error(`${label}: la verificación del archivo temporal falló.`);
+    }
+
+    // Solo después de verificarlo reemplazamos el archivo principal.
+    await tempFile.move(file, {
+      overwrite: true,
+    });
+
+    // Verificamos también el archivo definitivo.
+    const finalContent = await file.text();
+
+    if (finalContent !== serializedData) {
+      throw new Error(`${label}: la verificación del archivo definitivo falló.`);
+    }
+
+    console.log(`${label}: guardado y verificado correctamente`);
     return true;
+
   } catch (error) {
-    console.log('Error al guardar la biblioteca:', error);
+    console.log(`Error al guardar ${label}:`, error);
     return false;
   }
 };
 
-const saveFavorites = (favoriteIds) => {
-  try {
-    if (!favoritesFile.exists) {
-      favoritesFile.create({ intermediates: true });
-    }
+const saveLibrary = async (data) => {
+  return await saveJsonFile(
+    libraryFile,
+    data,
+    'Biblioteca'
+  );
+};
 
-    favoritesFile.write(JSON.stringify(favoriteIds, null, 2));
-
-    console.log('Favoritos guardados:', favoriteIds.length);
-    return true;
-  } catch (error) {
-    console.log('Error al guardar los favoritos:', error);
-    return false;
-  }
+const saveFavorites = async (data) => {
+  return await saveJsonFile(
+    favoritesFile,
+    data,
+    'Favoritos'
+  );
 };
 
 function formatTime(seconds) {
@@ -166,11 +202,12 @@ export default function App() {
     return () => {
       pulseAnimation.stop();
     };
-  }, [status.playing, artworkScale]);  
+  }, [status.playing, artworkScale]);
 
   const pendingAutoPlay = useRef(false);
   const waitingForLoad = useRef(false);
   const waitingForUnload = useRef(false);
+  const importInProgress = useRef(false);
 
   console.log('Estado del reproductor:', status.isLoaded);
   console.log('Error de reproduccion:', status.error);
@@ -182,15 +219,16 @@ export default function App() {
   const [currentSongId, setCurrentSongId] = useState(null);
   const [songs, setSongs] = useState([]);
   const [favoriteSongIds, setFavoriteSongIds] = useState([]);
+  const [libraryReady, setLibraryReady] = useState(false);
   const [selectedLibrary, setSelectedLibrary] = useState('all');
-  const [selectedLibraryView, setSelectedLibraryView] = useState('songs'); 
+  const [selectedLibraryView, setSelectedLibraryView] = useState('songs');
   const [selectedAlbum, setSelectedAlbum] = useState(null);
   const [albumSource, setAlbumSource] = useState('albums');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchVisible, setSearchVisible] = useState(false);
   const [sortOrder, setSortOrder] = useState('asc');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  
+
   //Pantalla actica de Candy Music
   const [activeScreen, setActiveScreen] = useState('player');
   const favoriteSongs = songs.filter((song) =>
@@ -214,18 +252,18 @@ export default function App() {
     });
 
   const currentSong = songs.find((song) => song.id === currentSongId);
-  
+
   useEffect(() => {
     if (!status.playing || currentSong?.artwork || !currentSongId) {
       vinylRotation.stopAnimation();
-      
+
       if (currentSong?.artwork || !currentSongId) {
         lastVinylSongId.current = null;
       }
 
       return;
     }
-    
+
     // Reiniciar la rotación únicamente cuando cambia la canción.
     if (lastVinylSongId.current !== currentSongId) {
       vinylRotation.stopAnimation();
@@ -256,8 +294,8 @@ export default function App() {
 
   // Calcular el progresp de reproducción.
   const progressDuration = status.duration || 0;
-  
-  const progressValue = 
+
+  const progressValue =
     sliderPosition ?? status.currentTime ?? 0;
 
   const progressPercent =
@@ -274,15 +312,15 @@ export default function App() {
     songs.reduce((groups, song) => {
       const rawAlbum = String(song.album || '').trim();
 
-      const albumName = 
+      const albumName =
         !rawAlbum || rawAlbum.toLowerCase() === 'album desconocido'
           ? 'Sin álbum'
           : rawAlbum;
-      
-      const artistName = 
+
+      const artistName =
         String(song.artist || '').trim() || 'Artista desconocido';
 
-      const albumId = 
+      const albumId =
         `${artistName.toLowerCase()}::${albumName.toLowerCase()}`;
 
       if (!groups[albumId]) {
@@ -306,7 +344,7 @@ export default function App() {
   );
 
   const displayedAlbums = albums
-    .filter((album) => 
+    .filter((album) =>
       `${album.name} ${album.artist}`
         .toLowerCase()
         .includes(searchQuery.toLowerCase())
@@ -351,12 +389,23 @@ export default function App() {
         );
 
         return sortOrder === 'asc' ? comparison : -comparison;
-      });  
+      });
+
+    const displayedSelectedAlbumSongs = [...(selectedAlbum?.songs || [])]
+      .sort((a, b) => {
+        const comparison = String(a.name || '').localeCompare(
+          String(b.name || ''),
+          'es',
+          { sensitivity: 'base' }
+        );
+
+        return sortOrder === 'asc' ? comparison : -comparison;
+      });
 
   const [importMenuVisible, setImportMenuVisible] = useState(false);
   const [libraryOptionsVisible, setLibraryOptionsVisible] = useState(false);
   const [repeatEnabled, setRepeatEnabled] = useState(false);
-  
+
   const toggleShuffle = () => {
     if (shuffleEnabled) {
       //Recuperar el orden original.
@@ -377,7 +426,7 @@ export default function App() {
       playbackQueue.current,
       currentSongId
     );
-    
+
     setShuffleEnabled(true);
 
     console.log('Reproducción aleatoria activada');
@@ -403,7 +452,7 @@ export default function App() {
       hideSubscription.remove();
     };
   }, []);
-  
+
   useEffect(() => {
     player.loop = repeatEnabled;
 
@@ -431,25 +480,47 @@ export default function App() {
     }
   }, [status.isLoaded, player]);
 
-  const clearLibrary = () => {
+const clearLibrary = async () => {
   try {
-    const librarySaved = saveLibrary([]);
-    const favoritesSaved = saveFavorites([]);
+    // Guardar primero la bilbioteca vacía.
+    const librarySaved = await saveLibrary([]);
 
-    if (!librarySaved || !favoritesSaved) {
-      const libraryRestored = saveLibrary(songs);
-      const favoriteRestored = saveFavorites(favoriteSongIds);
-
-      console.log('Biblioteca restaurada:', libraryRestored);
-      console.log('Favoritos restaurados:', favoriteRestored);
-      
+    if (!librarySaved) {
       Alert.alert(
         'Error',
-        'No se pudo vaciar la biblioteca. Tus datos originales se han intentado restaurar.'
+        'No se pudo vaciar la biblioteca. Tus datos originales se conservaran.'
       );
 
       return;
     }
+
+    // Guardar después los favoritos vacíos.
+    const favoritesSaved = await saveFavorites([]);
+
+    if (!favoritesSaved) {
+      // Intentar recuperar los datos anteriores.
+      const libraryRestored = await saveLibrary(songs);
+      const favoriteRestored = await saveFavorites(favoriteSongIds);
+
+      console.log('Biblioteca restaurada:', libraryRestored);
+      console.log('Favoritos restaurados:', favoriteRestored);
+
+      if (libraryRestored && favoriteRestored) {
+        Alert.alert(
+          'Error',
+          'No se pudieron vaciar los favoritos. La información anterior fue restaurada correctamente.'
+        );
+      } else {
+        Alert.alert(
+          'Error importante',
+          'No se pudieron vaciar los favoritos y tampoco fue posible restaurar todos los datos. No cierres la aplicación hasta revisar la biblioteca.'
+        );
+      }
+
+      return;
+    }
+
+    // Solo modificar la aplicación cuando ambos guardados terminaron.
 
     player.pause();
 
@@ -460,8 +531,8 @@ export default function App() {
     pendingAutoPlay.current = false;
     waitingForLoad.current = false;
     waitingForUnload.current = false;
-    finishHandled.current = false;
-    
+    finishHandled.current = true;
+
     setSongs([]);
     setFavoriteSongIds([]);
     setSongTitle(null);
@@ -471,8 +542,17 @@ export default function App() {
 
     console.log('Biblioteca vaciada correctamente.');
     console.log('Archivos de audio conservados.');
+
   } catch (error) {
-    console.log('Error al vaciar la biblioteca:', error);
+    console.log(
+      'Error al vaciar la biblioteca:',
+      error
+    );
+
+    Alert.alert(
+      'Error',
+      'Ocurrió un problema al vaciar la biblioteca.'
+    );
   }
 };
 
@@ -498,7 +578,11 @@ const confirmClearLibrary = () => {
 };
 
   useEffect(() => {
+    let isMounted = true;
+
     const loadSavedLibrary = async () => {
+
+      // PRIMERO: preparar la carpeta de Candy Music.
       try {
         musicDirectory.create({
           idempotent: true,
@@ -510,113 +594,122 @@ const confirmClearLibrary = () => {
           musicDirectory.uri
         );
 
-        if (favoritesFile.exists) {
-          const savedFavoritesContent = await favoritesFile.text();
-          const savedFavorites = JSON.parse(savedFavoritesContent);
+        // SEGUNDO: recuperar la biblioteca.
+        if (libraryFile.exists) {
+          const savedContent = await libraryFile.text();
+          const savedSongs = JSON.parse(savedContent);
 
-          if (Array.isArray(savedFavorites)) {
-            setFavoriteSongIds(savedFavorites);
-            console.log('Favoritos recuperados:', savedFavorites.length);
+          if (!Array.isArray(savedSongs)) {
+            throw new Error(
+              'El contenido de library.json no es una lista válida.'
+            );
           }
-        }
 
-        if (!libraryFile.exists) {
-          console.log('Todavía no hay una biblioteca guardada:');
-          return;
-        }
-
-        const savedContent = await libraryFile.text();
-        const savedSongs = JSON.parse(savedContent);
-
-        if (Array.isArray(savedSongs)) {
-          setSongs(savedSongs);
+          if (isMounted) {
+            setSongs(savedSongs);
+          }
 
           console.log(
             'Biblioteca recuperada:',
             savedSongs.length,
             'canciones'
           );
+
+        } else {
+          if (isMounted) {
+            setSongs([]);
+          }
+
+          console.log(
+            'Todavía no hay una biblioteca guardada.'
+          );
         }
+
+        // Habilitar importaciones despues de recuperar la biblioteca.
+        if (isMounted) {
+          setLibraryReady(true);
+        }
+
       } catch (error) {
         console.error(
           'Error al recuperar la biblioteca:',
           error
         );
+
+        Alert.alert(
+          'Error al recuperar la biblioteca',
+          'No se pudo leer tu biblioteca guardada. Por seguridad, la importación permanecerá bloqueada para evitar sobrescribir tus datos.'
+        );
+      }
+
+      // TERCERO: recuperar favoritos independientemente.
+      try {
+        if (favoritesFile.exists) {
+          const savedFavoritesContent = await favoritesFile.text();
+          const savedFavorites = JSON.parse(savedFavoritesContent);
+
+          if (!Array.isArray(savedFavorites)) {
+            throw new Error(
+              'El contenido de favorites.json no es una lista válida.'
+            );
+          }
+
+          if (isMounted) {
+            setFavoriteSongIds(savedFavorites);
+          }
+
+          console.log(
+            'Favoritos recuperados:',
+            savedFavorites.length
+          );
+
+        } else {
+          if (isMounted) {
+            setFavoriteSongIds([]);
+          }
+
+          console.log(
+            'Todavía no hay favoritos guardados.'
+          );
+        }
+
+      } catch (error) {
+        console.error(
+          'Error al recuperar los favoritos:',
+          error
+        );
+
+        Alert.alert(
+          'Error al recuperar favoritos',
+          'No se pudieron recuperar los favoritos. La biblioteca de canciones se conservará.'
+        );
       }
     };
 
     loadSavedLibrary();
+
+    return () => {
+      isMounted = false;
+    };
+
   }, []);
 
-  const loadSongs = async () => {
-    console.log("🔎 [ESCANEO] Se ejecutó loadSongs");
-    console.log("🔎 [ESCANEO]  Solicitando permisos...");
-    try{
-    const permission = await requestPermissionsAsync(false, ['audio']);
-    console.log("🔎 [ESCANEO] Resultado de permisos:", permission);
-    
-    console.log("🔎 [ESCANEO] ¿Permiso concedido?:", permission.granted);  
-    if (!permission.granted) {
-      return;
-    }
-
-    const assets = await new Query()
-      .eq(AssetField.MEDIA_TYPE, MediaType.AUDIO) 
-      .limit(100)
-      .exe();
-
-    console.log('Canciones encontradas:', assets.length);
-
-    if (assets.length === 0) {
-        console.log('No se encontraron canciones nuevas; conservamos la lista actual.');
-      return;
-    }
-
-    const foundSongs = await Promise.all(
-      assets.map(async (asset) => {
-        const fileName = await asset.getFilename();
-
-        return {
-          id: asset.id,
-          name: fileName,
-          originalName: fileName,
-          uri: await asset.getUri(),
-        };
-      })
-    );
-
-    const existingNames = new Set(
-      songs.map((song) => getOriginalFileName(song))
-    );
-
-    const newSongs = foundSongs.filter((song) => {
-      const normalizedName = song.originalName.trim().toLowerCase();
-
-      if (existingNames.has(normalizedName)) {
-        console.log('Canción duplicada, se omite:', song.originalName);
-        return false;
-      }
-
-      existingNames.add(normalizedName);
-      return true;
-    });
-
-    const updatedSongs = [...songs, ...newSongs];
-
-    setSongs(updatedSongs);
-
-    const saved = saveLibrary(updatedSongs);
-
-    console.log('Canciones nuevas encontradas:', newSongs.length);
-    console.log('Biblioteca actualizada:', updatedSongs.length);
-    console.log('Guardado correcto:', saved);
-   
-    } catch (error) {
-      console.log('Error al buscar canciones:', error);
-    }
-  };
-
   const pickSong = async () => {
+    if (!libraryReady) {
+      Alert.alert(
+        'Bilbioteca no disponible todavía',
+        'Esperar a que Candy Music termine de recuperar tu biblioteca antes de importar canciones.'
+      );
+
+      return;
+    }
+
+    if (importInProgress.current) {
+      return;
+    }
+
+    importInProgress.current = true;
+
     try {
       const result = await getDocumentAsync({
         type: 'audio/*',
@@ -642,28 +735,50 @@ const confirmClearLibrary = () => {
     const newSongs = [];
 
     for(const [index, song] of result.assets.entries()) {
-      const originalName = String(song.name || 'Audio sin nombre');
+      const originalName = String(
+        song.name || 'Audio sin nombre'
+      );
+
       const normalizedName = originalName.trim().toLowerCase();
 
       if (existingNames.has(normalizedName)) {
-        console.log('Canción duplicada, se omite:', originalName);
+        console.log(
+          'Canción duplicada, se omite:',
+           originalName
+        );
+
         continue;
       }
 
       try {
         const fileName = `${Date.now()}-${index}-${originalName}`;
-        const sourceFile = new File(song.uri);
-        const destinationFile = new File(musicDirectory, fileName);
 
+        const sourceFile = new File(song.uri);
+        const destinationFile = new File(
+          musicDirectory,
+          fileName
+        );
+
+        // Copiar el audio a la carpeta privada de Candy Music.
         await sourceFile.copy(destinationFile);
 
-        console.log('Archivo copiado:', destinationFile.uri);
-       
+        // Verificar que la copia realmente exista.
+        if (!destinationFile.exists) {
+          throw new Error(
+            'El archivo copiado no se encuentra en la carpetade música.'
+          );
+        }
+
+        console.log(
+          'Archivo copiado y verificado:',
+           destinationFile.uri
+        );
+
         let metadata ={};
-        
+
         try {
           const audioData = await getAudioMetadata(
-            destinationFile.uri, 
+            destinationFile.uri,
             ['name', 'artist', 'album', 'artwork',]
           );
 
@@ -690,8 +805,11 @@ const confirmClearLibrary = () => {
           newSongs.push(importedSongs);
           existingNames.add(normalizedName);
 
-          console.log('Canción importada correctamente:', originalName);
-        
+          console.log(
+            'Canción importada correctamente:',
+             originalName
+          );
+
         } catch (songError) {
           console.log(
             'No se pudo importar esta canción:',
@@ -699,38 +817,64 @@ const confirmClearLibrary = () => {
             songError
           );
         }
-      }  
+      }
+
+      if (newSongs.length === 0) {
+        Alert.alert(
+          'No se importaron canciones',
+          'No se encontraron canciones nuevas para agregar. Es posible que ya estén en tu biblioteca o que no se pudieran copiar.'
+        );
+
+        return;
+      }
 
       const updatedSongs = [...songs, ...newSongs];
 
-      const saved = saveLibrary(updatedSongs);
+      // esperar a que la bilbioteca se guarde y se verifique.
+      const saved = await saveLibrary(updatedSongs);
 
       if (!saved) {
         console.log('Error: no se pudo guardar la biblioteca.');
 
         Alert.alert(
           'Error al guardar',
-          'Los archivos se copiaron, pero no se pudo guardar la biblioteca. Intentalo nuevamente.'
+          'No se pudo guardar la biblioteca. Tus canciones anteriores se conservaran.'
         );
 
         return;
       }
 
+      // Actualizar la aplicación solamente después del guardado.
       setSongs(updatedSongs);
 
       console.log('Canciones nuevas importadas:', newSongs.length);
       console.log('Total de canciones en biblioteca:', updatedSongs.length);
       console.log('Guardado correcto:', saved);
 
+      Alert.alert(
+        'Importación completada',
+        `Se agregaron ${newSongs.length} canciones a tu biblioteca.`
+      );
 
     } catch (error) {
-      console.log('Error al importar canciones:', error);
+      console.log(
+        'Error al importar canciones:',
+         error
+      );
+
+      Alert.alert(
+        'Error de importación',
+        'No se pudieron importar las canciones seleccionadas. Inténtalo nuevamente.'
+      );
+
+    } finally {
+      importInProgress.current = false;
     }
   };
 
   const playSong = (
-    song, 
-    autoPlay = true, 
+    song,
+    autoPlay = true,
     queue = songs,
     queueSource = playbackQueueSource.current,
     preserveQueue = false
@@ -743,13 +887,13 @@ const confirmClearLibrary = () => {
 
       // Si Shuffle esta activo, mezclar dejando la cancion elegida primero.
       if (shuffleEnabled) {
-        nextQueue = shuffleWithCurrentFirst(queue, song.id); 
+        nextQueue = shuffleWithCurrentFirst(queue, song.id);
       }
     }
 
     playbackQueue.current = nextQueue.length > 0 ? nextQueue : [song];
     playbackQueueSource.current = queueSource;
-    
+
     console.log('Cancion seleccionada:', song.name, song.uri);
     console.log('Cola de reproducción:', playbackQueue.current.length);
     console.log('Origen de la cola:', playbackQueueSource.current);
@@ -789,8 +933,8 @@ const confirmClearLibrary = () => {
       : currentIndex + 1;
 
     playSong(
-      queue[nextIndex], 
-      true, 
+      queue[nextIndex],
+      true,
       queue,
       playbackQueueSource.current,
       true
@@ -815,7 +959,7 @@ const confirmClearLibrary = () => {
 
     playSong(
       queue[previousIndex],
-      true, 
+      true,
       queue,
       playbackQueueSource.current,
       true
@@ -974,16 +1118,21 @@ const confirmClearLibrary = () => {
     }
   };
 
-  const toggleFavorite = (songId) => {
+  const toggleFavorite = async (songId) => {
     const isFavorite = favoriteSongIds.includes(songId);
 
     const updatedFavorites = isFavorite
       ? favoriteSongIds.filter((id) => id !== songId)
       : [...favoriteSongIds, songId];
 
-    const saved = saveFavorites(updatedFavorites);
+    const saved = await saveFavorites(updatedFavorites);
 
     if (!saved) {
+      Alert.alert(
+        'Error al guardar',
+        'No se pudieron actualziar tus favoritos. Intentalo nuevamente.'
+      );
+
       return;
     }
 
@@ -1000,7 +1149,7 @@ const confirmClearLibrary = () => {
       );
 
       if (updatedAlbumSongs.length === 0) {
-        return null;  
+        return null;
       }
 
       return {
@@ -1020,7 +1169,7 @@ const confirmClearLibrary = () => {
     playbackQueue.current = playbackQueue.current.filter(
      (song) => song.id !== songId
     );
-        
+
     originalQueue.current = originalQueue.current.filter(
       (song) => song.id !== songId
     );
@@ -1044,7 +1193,7 @@ const confirmClearLibrary = () => {
         {
           text: 'Quitar',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
             const updatedSongs = songs.filter(
               (item) => item.id !== song.id
             );
@@ -1053,12 +1202,22 @@ const confirmClearLibrary = () => {
               (id) => id !== song.id
             );
 
-            const librarySaved = saveLibrary(updatedSongs);
-            const favoritesSaved = saveFavorites(updatedFavorites);
+            const librarySaved = await saveLibrary(updatedSongs);
 
-            if(!librarySaved || !favoritesSaved) {
-              const libraryRestored = saveLibrary(songs);
-              const favoriteRestored = saveFavorites(favoriteSongIds);
+            if (!librarySaved) {
+              Alert.alert(
+                'Error',
+                'No se pudo actualizar la biblioteca. Inténtalo nuevamente.'
+              );
+
+              return;
+            }
+
+            const favoritesSaved = await saveFavorites(updatedFavorites);
+
+            if(!favoritesSaved) {
+              const libraryRestored = await saveLibrary(songs);
+              const favoriteRestored = await saveFavorites(favoriteSongIds);
 
               console.log('Biblioteca restaurada:', libraryRestored);
               console.log('Favoritos restaurados:', favoriteRestored);
@@ -1067,6 +1226,7 @@ const confirmClearLibrary = () => {
                 'Error',
                 'No se pudo actualizar la biblioteca. Inténtalo nuevamente.'
               );
+
               return;
             }
 
@@ -1139,7 +1299,7 @@ const confirmClearLibrary = () => {
           {
             text: 'Eliminar',
             style: 'destructive',
-            onPress: () => {
+            onPress: async () => {
               const albumSongIds = album.songs.map((song) => song.id);
               const albumSongIdsSet = new Set(albumSongIds);
 
@@ -1151,12 +1311,22 @@ const confirmClearLibrary = () => {
                 (songId) => !albumSongIdsSet.has(songId)
               );
 
-              const librarySaved = saveLibrary(updatedSongs);
-              const favoritesSaved = saveFavorites(updatedFavorites);
+              const librarySaved = await saveLibrary(updatedSongs);
 
-              if (!librarySaved || !favoritesSaved) {
-                const libraryRestored = saveLibrary(songs);
-                const favoriteRestored = saveFavorites(favoriteSongIds);
+              if (!librarySaved) {
+                Alert.alert(
+                  'Error',
+                  'No se pudo eliminar el álbum de la biblioteca.'
+                );
+
+                return;
+              }
+
+              const favoritesSaved = await saveFavorites(updatedFavorites);
+
+              if (!favoritesSaved) {
+                const libraryRestored = await saveLibrary(songs);
+                const favoriteRestored = await saveFavorites(favoriteSongIds);
 
                 console.log('Biblioteca restaurada:', libraryRestored);
                 console.log('Favoritos restaurados:', favoriteRestored);
@@ -1205,7 +1375,7 @@ const confirmClearLibrary = () => {
                 }
 
                 return currentAlbum;
-              });  
+              });
 
               if (selectedAlbum?.id === album.id) {
                 setAlbumSource('albums');
@@ -1256,14 +1426,14 @@ const confirmClearLibrary = () => {
               />
             ) : (
               <View style={styles.miniPlayerArtworkPlaceholder}>
-                <Animated.View 
+                <Animated.View
                   style={[
                     styles.miniVinylDisc,
                     {
                       transform: [{ rotate: vinylRotate }],
                     },
                   ]}
-                >    
+                >
                   <View style={styles.miniVinylGrooveOuter} />
                   <View style={styles.miniVinylGrooveMiddle} />
                   <View style={styles.miniVinylLabel}>
@@ -1271,10 +1441,10 @@ const confirmClearLibrary = () => {
                       name="musical-notes"
                       size={10}
                       color="#21152F"
-                    />  
+                    />
                   </View>
                 </Animated.View>
-              </View> 
+              </View>
             )}
 
             <Pressable
@@ -1282,7 +1452,7 @@ const confirmClearLibrary = () => {
               onPress={() => setActiveScreen('player')}
               accessibilityRole="button"
               accessibilityLabel="Abrir reproductor completo"
-            >  
+            >
               <Text style={styles.miniPlayerTitle} numberOfLines={1}>
                 {currentSong?.name || songTitle || 'Candy Music'}
               </Text>
@@ -1295,7 +1465,7 @@ const confirmClearLibrary = () => {
             <View style={styles.miniPlayerControls}>
               <Pressable
                 style={styles.miniPlayerSkipButton}
-                onPress={playPreviousSong} 
+                onPress={playPreviousSong}
                 disabled={playbackQueue.current.length === 0}
                 accessibilityRole="button"
                 accessibilityLabel="Canción anterior"
@@ -1304,7 +1474,7 @@ const confirmClearLibrary = () => {
                   name="play-skip-back"
                   size={18}
                   color="#E9DFFF"
-                />  
+                />
               </Pressable>
 
               <Pressable
@@ -1333,9 +1503,9 @@ const confirmClearLibrary = () => {
                 />
               </Pressable>
 
-              <Pressable  
+              <Pressable
                 style={styles.miniPlayerSkipButton}
-                onPress={playNextSong}   
+                onPress={playNextSong}
                 disabled={playbackQueue.current.length === 0}
                 accessibilityRole="button"
                 accessibilityLabel="Canción siguiente"
@@ -1344,15 +1514,15 @@ const confirmClearLibrary = () => {
                   name="play-skip-forward"
                   size={18}
                   color="#E9DFFF"
-                />  
+                />
               </Pressable>
-            </View>    
+            </View>
           </View>
         )}
 
         {activeScreen === 'player' && (
         <View style={styles.player}>
-          
+
           {/* ZONA 1: PORTADA E INFORMACIÓN */}
           <View style={styles.playerInfoRow}>
             <View style={styles.artworkContainer}>
@@ -1364,7 +1534,7 @@ const confirmClearLibrary = () => {
                     {
                       transform: [{ scale: artworkScale }],
                     },
-                  ]}  
+                  ]}
                   resizeMode="cover"
                 />
               ) : (
@@ -1406,24 +1576,36 @@ const confirmClearLibrary = () => {
                           color="#F0E7FF"
                         />
                       </LinearGradient>
-                    </Animated.View>        
-                  </LinearGradient>  
-                </Animated.View>  
+                    </Animated.View>
+                  </LinearGradient>
+                </Animated.View>
               )}
             </View>
 
-            <View style={styles.playerSongInfo}>  
+            <View style={styles.playerSongInfo}>
               <View style={styles.playerTrackDetails}>
-                <Text style={styles.songTitle} numberOfLines={1}>
+                <Text
+                  style={styles.songTitle}
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                >
                   {songTitle || 'Elige una canción'}
                 </Text>
 
-                <Text style={styles.songArtist} numberOfLines={1}>
+                <Text
+                  style={styles.songArtist}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   {currentSong?.artist || 'Artista desconocido'}
                 </Text>
 
                 {currentSong?.album ? (
-                    <Text style={styles.songAlbum} numberOfLines={1}>
+                    <Text
+                      style={styles.songAlbum}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
                       {currentSong.album}
                     </Text>
                 ) : null}
@@ -1454,21 +1636,21 @@ const confirmClearLibrary = () => {
                       ? '#FF4D6D'
                       : '#D8D5E5'
                   }
-                />  
-              </Pressable>  
-            </View>  
+                />
+              </Pressable>
+            </View>
           </View>
 
-          {/* ZONA 2: BARRA DE PROGRESO */}    
-          <View style={styles.playerProgress}>  
-            <View style={styles.progressTime}>  
+          {/* ZONA 2: BARRA DE PROGRESO */}
+          <View style={styles.playerProgress}>
+            <View style={styles.progressTime}>
               <Text style={styles.progressTimeText}>
                 {currentSongId ? formatTime(status.currentTime) : '0:00'}
-              </Text>  
+              </Text>
 
               <Text style={styles.progressTimeText}>
                 {currentSongId ? formatTime(status.duration) : '0:00'}
-              </Text>  
+              </Text>
             </View>
 
             <View style={styles.progressTrack}>
@@ -1487,7 +1669,7 @@ const confirmClearLibrary = () => {
                 styles.progressThumb,
                 { left: `${progressPercent}%` },
               ]}
-            />      
+            />
 
             <Slider
               style={styles.progressSlider}
@@ -1505,7 +1687,7 @@ const confirmClearLibrary = () => {
                 setSliderPosition(null);
               }}
             />
-          </View>  
+          </View>
         </View>
 
           {/* ZONA 3: CONTROLES */}
@@ -1529,7 +1711,7 @@ const confirmClearLibrary = () => {
                 name="shuffle"
                 size={22}
                 color={shuffleEnabled ? '#FFFFFF' : '#B9A9D5'}
-              />  
+              />
             </Pressable>
 
             {/* CANCIÓN ANTERIOR*/ }
@@ -1543,7 +1725,7 @@ const confirmClearLibrary = () => {
                 name="play-skip-back"
                 size={23}
                 color="#FFFFFF"
-              />  
+              />
             </Pressable>
 
             {/* REPRODUCIR / PAUSAR */}
@@ -1584,13 +1766,13 @@ const confirmClearLibrary = () => {
                   name="play-skip-forward"
                   size={23}
                   color="#FFFFFF"
-                />  
+                />
             </Pressable>
 
-            {/* REPETIR */}  
+            {/* REPETIR */}
             <Pressable
               style={[
-                styles.repeatButton,
+                styles.utilityButton,
               repeatEnabled && styles.repeatButtonActive
             ]}
               onPress={() => {
@@ -1608,14 +1790,14 @@ const confirmClearLibrary = () => {
                 name="repeat"
                 size={22}
                 color={repeatEnabled ? '#FFFFFF' : '#B9A9D5'}
-              />  
+              />
             </Pressable>
 
           </View>
         </View>
         )}
-        </View>  
-        
+        </View>
+
         {importMenuVisible && (
           <View style={styles.importMenu}>
             <Text style={styles.libraryTitle}>
@@ -1662,7 +1844,7 @@ const confirmClearLibrary = () => {
                   ]}
                 >
                   ♫ Canciones
-                </Text>  
+                </Text>
               </Pressable>
 
               <Pressable
@@ -1681,9 +1863,9 @@ const confirmClearLibrary = () => {
                   ]}
                 >
                   ◉ Álbumes
-                </Text>  
-              </Pressable> 
-            </View>       
+                </Text>
+              </Pressable>
+            </View>
           )}
 
           <View style={styles.libraryHeader}>
@@ -1709,7 +1891,7 @@ const confirmClearLibrary = () => {
               </Text>
             </View>
 
-            <View style={styles.libraryHeaderActions}>      
+            <View style={styles.libraryHeaderActions}>
               <Pressable
                 style={styles.headerIconButton}
                 onPress={() => {
@@ -1734,9 +1916,12 @@ const confirmClearLibrary = () => {
               <Pressable
                 style={styles.headerIconButton}
                 onPress={() => {
-                  setSortOrder((currentOrder) =>
-                    currentOrder === 'asc' ? 'desc' : 'asc'
-                  );
+                  setSortOrder((currentOrder) => {
+                    const newOrder =
+                      currentOrder === 'asc' ? 'desc' : 'asc';
+
+                      return newOrder;
+                  });
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -1748,35 +1933,35 @@ const confirmClearLibrary = () => {
                 <Text style={styles.headerSortText}>
                   {sortOrder === 'asc' ? 'A-Z' : 'Z-A'}
                 </Text>
-              </Pressable>  
+              </Pressable>
 
               {activeScreen === 'library' && (
                 <Pressable
                   style={[
                     styles.headerIconButton,
                     libraryOptionsVisible && styles.headerIconButtonActive,
-                  ]}  
+                  ]}
                   onPress={() =>
                     setLibraryOptionsVisible((visible) => !visible)
-                  }  
+                  }
                   accessibilityRole="button"
                   accessibilityLabel="Más opciones de biblioteca"
                 >
                   <Text style={styles.headerIconText}>...</Text>
-                </Pressable>  
+                </Pressable>
               )}
             </View>
           </View>
 
           {activeScreen === 'library' && (
             <View style={styles.libraryPrimaryActions}>
-              <Animated.View            
+              <Animated.View
                 style={[
                   styles.importButtonContainer,
                   {
                     transform: [{ scale: importButtonScale }],
                   },
-                ]}  
+                ]}
               >
                 <Animated.View
                   pointerEvents="none"
@@ -1812,15 +1997,15 @@ const confirmClearLibrary = () => {
 
                   <Text style={styles.importPrimaryButtonText}>
                     Importar música
-                  </Text>  
+                  </Text>
                 </Pressable>
               </Animated.View>
-            </View>       
+            </View>
           )}
-          
-          {activeScreen === 'library' && 
-            libraryOptionsVisible && 
-            selectedLibrary === 'all' && 
+
+          {activeScreen === 'library' &&
+            libraryOptionsVisible &&
+            selectedLibrary === 'all' &&
             selectedLibraryView === 'songs' &&
             (songs.length > 0 || favoriteSongIds.length > 0) && (
             <View style={styles.libraryOptionsMenu}>
@@ -1829,14 +2014,14 @@ const confirmClearLibrary = () => {
                     onPress={confirmClearLibrary}
                     accessibilityRole="button"
                     accessibilityLabel="Limpiar biblioteca"
-                    accessibilityHint="Quitar las canciones y favoritos de Candy Music, sin borrar los archivos del teléfono" 
+                    accessibilityHint="Quitar las canciones y favoritos de Candy Music, sin borrar los archivos del teléfono"
                   >
                     <View style={styles.libraryOptionIcon}>
                       <Ionicons
                         name="trash-outline"
                         size={19}
                         color="#FF9AAB"
-                      />  
+                      />
                     </View>
 
                     <View style={styles.libraryOptionInfo}>
@@ -1852,26 +2037,26 @@ const confirmClearLibrary = () => {
                     <Ionicons
                       name="chevron-forward"
                       size={18}
-                      color="#85859D" 
-                    />   
-                  </Pressable>  
-            </View>        
+                      color="#85859D"
+                    />
+                  </Pressable>
+            </View>
           )}
-              
-          {searchVisible && (  
+
+          {searchVisible && (
             <TextInput
               style={styles.searchInput}
               placeholder={
                 selectedLibraryView === 'albums'
                   ? 'Buscar álbum, artista o canción...'
                   : 'Buscar una canción...'
-              }    
+              }
               placeholderTextColor='#85859D'
               value={searchQuery}
               onChangeText={setSearchQuery}
               autoCapitalize="none"
               autoCorrect={false}
-            />  
+            />
           )}
           {selectedAlbum ? (
               <View style={styles.albumDetailContainer}>
@@ -1885,7 +2070,7 @@ const confirmClearLibrary = () => {
                     albumSource === 'favorites'
                       ? "Regresar a favoritos"
                       : 'Regresar a los álbumes'
-                  }    
+                  }
                 >
                   <Ionicons
                     name="chevron-back"
@@ -1903,7 +2088,7 @@ const confirmClearLibrary = () => {
               {/* INFORMACIÓN Y ACCIONES DEL ÁLBUM */}
               <View style={styles.albumDetailHeader}>
 
-                {/* PORTADA */}      
+                {/* PORTADA */}
                 {selectedAlbum.artwork ? (
                   <Image
                     source={{ uri: selectedAlbum.artwork }}
@@ -1920,13 +2105,13 @@ const confirmClearLibrary = () => {
                         name="musical-notes"
                         size={30}
                         color="#C4B5FD"
-                      />  
+                      />
                     </LinearGradient>
-                  </View>        
+                  </View>
                 )}
 
                 {/* INFOMACION */}
-                <View style={styles.albumDetailInfo}>     
+                <View style={styles.albumDetailInfo}>
                   <Text
                     style={styles.albumDetailName}
                     numberOfLines={2}
@@ -1941,18 +2126,18 @@ const confirmClearLibrary = () => {
                     {selectedAlbum.artist}
                   </Text>
 
-                  <Text style={styles.albumDetailCount}>             
+                  <Text style={styles.albumDetailCount}>
                     {selectedAlbum.songs.length}{' '}
                     {albumSource === 'favorites'
-                      ? selectedAlbum.songs.length === 1 
+                      ? selectedAlbum.songs.length === 1
                         ? 'canción favorita'
                         : 'canciones favoritas'
                       : selectedAlbum.songs.length === 1
-                        ? 'canción' 
+                        ? 'canción'
                         : 'canciones'}
-                  </Text>  
-                </View>   
-                
+                  </Text>
+                </View>
+
                 {/* BOTON A LA DERECHA */}
                 <View style={styles.albumDetailActions}>
 
@@ -2014,8 +2199,8 @@ const confirmClearLibrary = () => {
                       name="play"
                       size={20}
                       color="#FFFFFF"
-                    />  
-                  </Pressable>    
+                    />
+                  </Pressable>
                 </Animated.View>
 
                 {albumSource === 'albums' && (
@@ -2029,12 +2214,12 @@ const confirmClearLibrary = () => {
                       name="trash-outline"
                       size={20}
                       color="#FF9AAB"
-                    />  
-                  </Pressable>  
+                    />
+                  </Pressable>
                 )}
 
               </View>
-            </View>    
+            </View>
 
                 {/* ENCABEZADO DE LA LISTA */}
                 <View style={styles.albumSongsHeader}>
@@ -2045,19 +2230,19 @@ const confirmClearLibrary = () => {
                   <Text style={styles.albumSongsCount}>
                     {selectedAlbum.songs.length}
                   </Text>
-                </View>  
+                </View>
 
                 {/* LISTA DE CANCIONES */}
                 <FlatList
                   style={styles.albumSongsList}
-                  data={selectedAlbum.songs}
+                  data={displayedSelectedAlbumSongs}
                   keyExtractor={(song) => song.id}
                   keyboardShouldPersistTaps="handled"
                   renderItem={({ item }) => {
                     const isCurrentSong = item.id === currentSongId;
 
                     return (
-                      <View style={styles.songRow}>  
+                      <View style={styles.songRow}>
                         <Pressable
                           style={[
                             styles.songItem,
@@ -2065,25 +2250,25 @@ const confirmClearLibrary = () => {
                             isCurrentSong && styles.songItemActive,
                             { flex: 1 },
                           ]}
-                          onPress={() => 
+                          onPress={() =>
                             playSong(
                               item,
-                              true, 
+                              true,
                               selectedAlbum.songs,
-                              albumSource === 'favorites' 
-                                ? 'favoriteAlbum' 
+                              albumSource === 'favorites'
+                                ? 'favoriteAlbum'
                                 : 'album'
                             )
                           }
                           accessibilityRole="button"
                           accessibilityLabel={`Reproducir ${item.name}`}
-                        >  
+                        >
                           {item.artwork ? (
                             <Image
                               source={{ uri: item.artwork }}
                               style={styles.albumSongArtwork}
                               resizeMode="cover"
-                            />  
+                            />
                           ) : (
                             <View style={styles.albumSongArtworkFallback}>
                               <View style={styles.songVinylDisc}>
@@ -2093,7 +2278,7 @@ const confirmClearLibrary = () => {
                                     name="musical-notes"
                                     size={10}
                                     color="#21152F"
-                                  />  
+                                  />
                                 </View>
                               </View>
                             </View>
@@ -2115,7 +2300,7 @@ const confirmClearLibrary = () => {
                               numberOfLines={1}
                             >
                               {item.artist || 'Artista desconocido'}
-                            </Text>    
+                            </Text>
                           </View>
                         </Pressable>
 
@@ -2140,14 +2325,14 @@ const confirmClearLibrary = () => {
                               albumSource === 'favorites'
                                 ? "heart-dislike-outline"
                                 : "trash-outline"
-                            }    
+                            }
                             size={19}
                             color="#A78BFA"
-                          />  
+                          />
                         </Pressable>
                       </View>
                     );
-                  }}        
+                  }}
                   ListEmptyComponent={
                     <Text style={styles.emptyText}>
                       Este álbum todavía no tiene canciones.
@@ -2158,7 +2343,8 @@ const confirmClearLibrary = () => {
             ) : (
 
               <FlatList
-                key={selectedLibraryView === 'albums' ? 'albums-grid' : 'songs-list'}
+                key={`${selectedLibrary}-${selectedLibraryView}-${sortOrder}`}
+                extraData={sortOrder}
                 style={{ flex: 1 }}
                 numColumns={selectedLibraryView === 'albums' ? 2 : 1}
                 columnWrapperStyle={
@@ -2167,13 +2353,13 @@ const confirmClearLibrary = () => {
                     : undefined
                 }
                 data={
-                  selectedLibrary === 'favorites' 
+                  selectedLibrary === 'favorites'
                     ? selectedLibraryView === 'albums'
                       ? displayedFavoriteAlbums
                       : displayedSongs
                     : selectedLibraryView === 'albums'
                       ? displayedAlbums
-                      : displayedSongs 
+                      : displayedSongs
                 }
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
@@ -2195,28 +2381,35 @@ const confirmClearLibrary = () => {
                           />
                         ) : (
                           <View style={styles.albumCardArtworkFallback}>
-                            <Text style={styles.albumArtworkNote}>♫</Text>
+                            <View style={styles.vinylDisc}>
+                              <View style={styles.vinylGrooveOuter} />
+                              <View style={styles.vinylGrooveInner} />
+
+                              <View style={styles.vinylCenter}>
+                                <Text style={styles.albumArtworkNote}>♫</Text>
+                              </View>
+                            </View>
                           </View>
-                        )}  
+                        )}
 
                           <View style={styles.albumCardInfo}>
-                            <Text 
-                              style={styles.albumcardName} 
+                            <Text
+                              style={styles.albumcardName}
                               numberOfLines={2}
                             >
                               {item.name}
                             </Text>
 
-                            <Text 
-                              style={styles.albumCardArtist} 
+                            <Text
+                              style={styles.albumCardArtist}
                               numberOfLines={1}
                             >
                               {item.artist}
-                            </Text> 
+                            </Text>
 
                             <Text style={styles.albumCardCount}>
                               {item.songs.length}{' '}
-                              {item.songs.length === 1 
+                              {item.songs.length === 1
                                 ? selectedLibrary === 'favorites'
                                   ? 'favorita'
                                   : 'canción'
@@ -2224,10 +2417,12 @@ const confirmClearLibrary = () => {
                                   ? 'favoritas'
                                   : 'canciones'}
                             </Text>
-                          </View>    
-                      </Pressable>    
+                          </View>
+                      </Pressable>
                     );
                   }
+
+
 
                   const isCurrentSong = item.id === currentSongId;
 
@@ -2239,10 +2434,10 @@ const confirmClearLibrary = () => {
                           isCurrentSong && styles.songItemActive,
                           { flex: 1 },
                         ]}
-                        onPress={() => 
+                        onPress={() =>
                           playSong(
-                            item, 
-                            true, 
+                            item,
+                            true,
                             displayedSongs,
                             selectedLibrary === 'favorites' ? 'favorites' : 'all'
                           )
@@ -2263,7 +2458,7 @@ const confirmClearLibrary = () => {
                                   name="musical-notes"
                                   size={10}
                                   color="#21152F"
-                                />  
+                                />
                               </View>
                             </View>
                           </View>
@@ -2282,8 +2477,8 @@ const confirmClearLibrary = () => {
 
                           <Text style={styles.sonItemArtist} numberOfLines={1}>
                             {item.artist || 'Artista desconocido'}
-                          </Text>  
-                        </View>  
+                          </Text>
+                        </View>
                       </Pressable>
 
                       <Pressable
@@ -2312,14 +2507,14 @@ const confirmClearLibrary = () => {
                           color="#A78BFA"
                         />
                       </Pressable>
-                    </View>      
+                    </View>
                   );
                 }}
 
                 ListEmptyComponent={
                   <Text style={styles.emptyText}>
                     {selectedLibrary === 'favorites'
-                      ? selectedLibraryView === 'albums' 
+                      ? selectedLibraryView === 'albums'
                         ? 'Todavía no tienes álbumes favoritos.'
                         : 'Todavía no tienes canciones favoritas.'
                       : selectedLibraryView === 'albums'
@@ -2328,9 +2523,9 @@ const confirmClearLibrary = () => {
                   </Text>
                 }
               />
-            )}  
+            )}
             </View>
-            )}  
+            )}
 
             <View style={styles.bottomNavigation}>
 
@@ -2349,19 +2544,19 @@ const confirmClearLibrary = () => {
                   name={activeScreen === 'player' ? 'play-circle' : 'play-circle-outline'}
                   size={22}
                   color={activeScreen === 'player' ? '#A78BFA' : '#9693A8'}
-                />  
-                <Text 
+                />
+                <Text
                   style={[
                     styles.bottomNavigationText,
                     activeScreen === 'player' && styles.bottomNavigationTextActive,
                     activeScreen === 'player' && { color: '#A78BFA' },
                     ]}
                 >
-                  Reproductor    
+                  Reproductor
                 </Text>
               </Pressable>
 
-              {/* BIBLIOTECA */}      
+              {/* BIBLIOTECA */}
               <Pressable
                 style={[
                   styles.bottomNavigationItem,
@@ -2375,20 +2570,20 @@ const confirmClearLibrary = () => {
                 <Ionicons
                   name={activeScreen === 'library' ? 'library' : 'library-outline'}
                   size={22}
-                  color={activeScreen === 'library' ? '#60A5FA' : '#9693A8'}
-                />  
-                <Text 
+                  color={activeScreen === 'library' ? '#A78BFA' : '#9693A8'}
+                />
+                <Text
                   style={[
                     styles.bottomNavigationText,
                     activeScreen === 'library' && styles.bottomNavigationTextActive,
-                    activeScreen === 'library' && { color: '#60A5FA'},
+                    activeScreen === 'library' && { color: '#A78BFA'},
                   ]}
                 >
                   Biblioteca
                 </Text>
               </Pressable>
 
-              {/* ÁLBUMES  */}    
+              {/* ÁLBUMES  */}
               <Pressable
                 style={[
                   styles.bottomNavigationItem,
@@ -2402,20 +2597,20 @@ const confirmClearLibrary = () => {
                 <Ionicons
                   name={activeScreen === 'albums' ? 'albums' : 'albums-outline'}
                   size={22}
-                  color={activeScreen === 'albums' ? '#C084FC' : '#9693A8'}
-                />  
-                <Text 
+                  color={activeScreen === 'albums' ? '#A78BFA' : '#9693A8'}
+                />
+                <Text
                   style={[
                     styles.bottomNavigationText,
                     activeScreen === 'albums' && styles.bottomNavigationTextActive,
-                    activeScreen === 'albums' && { color: '#C084FC'},
+                    activeScreen === 'albums' && { color: '#A78BFA'},
                   ]}
                 >
                   Álbumes
                 </Text>
               </Pressable>
 
-              {/* FAVORITOS */}    
+              {/* FAVORITOS */}
               <Pressable
                 style={[
                   styles.bottomNavigationItem,
@@ -2425,17 +2620,17 @@ const confirmClearLibrary = () => {
                 accessibilityRole="button"
                 accessibilityState={{ selected: activeScreen === 'favorites' }}
                 accessibilityLabel="Favoritos"
-              >  
+              >
                 <Ionicons
                   name={activeScreen === 'favorites' ? 'heart' : 'heart-outline'}
                   size={22}
-                  color={activeScreen === 'favorites' ? '#FB7185' : '#9693A8'}
-                />  
-                <Text 
+                  color={activeScreen === 'favorites' ? '#A78BFA': '#9693A8'}
+                />
+                <Text
                   style={[
                     styles.bottomNavigationText,
                     activeScreen === 'favorites' && styles.bottomNavigationTextActive,
-                    activeScreen === 'favorites' && { color: '#FB7185' },
+                    activeScreen === 'favorites' && { color: '#A78BFA' },
                   ]}
                 >
                   Favoritos
@@ -2444,7 +2639,7 @@ const confirmClearLibrary = () => {
             </View>
 
           <Text style={styles.footer}> TU MÚSICA. TU MOMENTO</Text>
-        </KeyboardAvoidingView>  
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
     );
@@ -2508,8 +2703,8 @@ const confirmClearLibrary = () => {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 4,
-      gap: 12,
+      paddingHorizontal: 2,
+      gap: 14,
     },
     playerTrackDetails: {
       flex: 1,
@@ -2559,9 +2754,9 @@ const confirmClearLibrary = () => {
     miniVinylDisc: {
       width: 44,
       height: 44,
-      borderRadius: 22, 
+      borderRadius: 22,
       backgroundColor: '#11101A',
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: '#51466B',
       alignItems: 'center',
       justifyContent: 'center',
@@ -2572,7 +2767,7 @@ const confirmClearLibrary = () => {
       width: '84%',
       height: '84%',
       borderRadius: 999,
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: 'rgba(220, 200, 255, 0.25)',
     },
     miniVinylGrooveMiddle: {
@@ -2580,7 +2775,7 @@ const confirmClearLibrary = () => {
       width: '62%',
       height: '62%',
       borderRadius: 999,
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: 'rgba(220, 200, 255, 0.20)',
     },
     miniVinylLabel: {
@@ -2607,7 +2802,7 @@ const confirmClearLibrary = () => {
     },
     miniPlayerArtist: {
       color: '#B9B9CC',
-      fontSize: 11, 
+      fontSize: 11,
       marginTop: 5,
     },
     miniPlayerButton: {
@@ -2687,7 +2882,7 @@ const confirmClearLibrary = () => {
       shadowColor: '#000000',
       shadowOffset: { width: 0, height: 5 },
       shadowOpacity: 0.22,
-      shadowRadius: 10, 
+      shadowRadius: 10,
       elevation: 6,
     },
     bottomNavigationItem: {
@@ -2701,7 +2896,7 @@ const confirmClearLibrary = () => {
       gap: 4,
     },
     bottomNavigationItemActive: {
-      flex: 1.25, 
+      flex: 1.25,
       backgroundColor: '#302641',
       borderWidth: 1,
       borderColor: '#4B3C62',
@@ -2856,7 +3051,7 @@ const confirmClearLibrary = () => {
     libraryOptionIcon: {
       width: 38,
       height: 38,
-      borderRadius: 12, 
+      borderRadius: 12,
       backgroundColor: '#3A263B',
       borderWidth: 1,
       borderColor: '#704052',
@@ -2869,12 +3064,12 @@ const confirmClearLibrary = () => {
     },
      libraryOptionDanger: {
       color: '#FF9AAB',
-      fontSize: 13, 
+      fontSize: 13,
       fontWeight: '700',
     },
     libraryOptionDescription: {
       color: '#B9B9CC',
-      fontSize: 11, 
+      fontSize: 11,
       marginTop: 4,
     },
     libraryOptionText: {
@@ -2994,7 +3189,7 @@ const confirmClearLibrary = () => {
       width: 78,
       height: 78,
       borderRadius: 14,
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: '#756096',
       backgroundColor: '#302448'
     },
@@ -3003,7 +3198,7 @@ const confirmClearLibrary = () => {
       height: 78,
       borderRadius: 14,
       overflow: 'hidden',
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: '#756096',
     },
     albumDetailArtworkGradient: {
@@ -3018,7 +3213,7 @@ const confirmClearLibrary = () => {
     },
     albumDetailName: {
       color: '#FFFFFF',
-      fontSize: 16, 
+      fontSize: 16,
       fontWeight: '700',
       textAlign: 'left',
       lineHeight: 20,
@@ -3056,7 +3251,7 @@ const confirmClearLibrary = () => {
       width: '100%',
       height: '100%',
       borderRadius: 12,
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: '#A78BFA',
       shadowColor: '#A78BFA',
       shadowOpacity: 0.6,
@@ -3096,7 +3291,7 @@ const confirmClearLibrary = () => {
       alignItems: 'center',
       justifyContent: 'space-between',
       marginBottom: 6,
-      paddingHorizontal: 3, 
+      paddingHorizontal: 3,
     },
     albumSongsTitle: {
       color: '#FFFFFF',
@@ -3120,10 +3315,10 @@ const confirmClearLibrary = () => {
     albumSongItem: {
       paddingVertical: 12,
       paddingHorizontal: 10,
-      gap: 13, 
+      gap: 13,
       marginBottom: 10,
       backgroundColor: '#211D32',
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: '#39304F',
     },
     albumSongArtwork: {
@@ -3135,9 +3330,9 @@ const confirmClearLibrary = () => {
     albumSongArtworkFallback: {
       width: 62,
       height: 62,
-      borderRadius: 11, 
+      borderRadius: 11,
       backgroundColor: '#302448',
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: '#51436F',
       alignItems: 'center',
       justifyContent: 'center',
@@ -3149,7 +3344,7 @@ const confirmClearLibrary = () => {
     },
     albumSongArtist: {
       color: '#B9A9D5',
-      fontSize: 12, 
+      fontSize: 12,
       marginTop: 5,
     },
     albumDeleteButtonText: {
@@ -3163,11 +3358,11 @@ const confirmClearLibrary = () => {
     },
     albumCard: {
       width: '48.5%',
-      backgroundColor: '#252039',
-      borderRadius: 18,
+      backgroundColor: '#211B32',
+      borderRadius: 20,
       borderWidth: 1,
-      borderColor: '#51436F',
-      padding: 8,
+      borderColor: '#453A5D',
+      padding: 9,
       marginBottom: 2,
       overflow: 'hidden',
       shadowColor: '#000000',
@@ -3175,43 +3370,44 @@ const confirmClearLibrary = () => {
         width: 0,
         height: 4,
       },
-      shadowOpacity: 0.22,
-      shadowRadius: 8,
+      shadowOpacity: 0.20,
+      shadowRadius: 9,
       elevation: 4,
     },
     albumCardArtwork: {
       width: '100%',
       aspectRatio: 1,
-      borderRadius: 13,
+      borderRadius: 14,
       backgroundColor: '#302448',
       borderWidth: 1,
-      borderColor: '#51436F',
+      borderColor: '#493D62',
     },
     albumCardArtworkFallback: {
       width: '100%',
       aspectRatio: 1,
-      borderRadius: 13,
-      backgroundColor: '#302448',
+      borderRadius: 12,
+      backgroundColor: '#29213D',
       borderWidth: 1,
       borderColor: '#51436F',
       alignItems: 'center',
       justifyContent: 'center',
+      overflow: 'hidden',
     },
     albumCardInfo: {
       paddingTop: 11,
       paddingHorizontal: 3,
-      paddingBottom: 5,
-      minHeight: 104,
+      paddingBottom: 6,
+      minHeight: 106,
     },
     albumcardName: {
       color: '#FFFFFF',
       fontSize: 14,
       fontWeight: '700',
-      lineHeight: 18,
-      minHeight: 36,
+      lineHeight: 19,
+      minHeight: 38,
     },
     albumCardArtist: {
-      color: '#C4B5FD',
+      color: '#B9A9D5',
       fontSize: 12,
       lineHeight: 16,
       marginTop: 4,
@@ -3251,8 +3447,9 @@ const confirmClearLibrary = () => {
       justifyContent: 'center',
     },
     albumArtworkNote: {
-      color: '#A78BFA',
-      fontSize: 28,
+      color: '#FFFFFF',
+      fontSize: 20,
+      fontWeight: 'bold',
     },
     albumInfo: {
       flex: 1,
@@ -3316,13 +3513,13 @@ const confirmClearLibrary = () => {
       width: '75%',
       height: '75%',
       borderRadius: 999,
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: 'rgba(220, 200, 255, 0.25)',
     },
     songVinylLabel: {
-      width: 12, 
+      width: 12,
       height: 12,
-      borderRadius: 6, 
+      borderRadius: 6,
       backgroundColor: '#A78BFA',
       alignItems: 'center',
       justifyContent: 'center',
@@ -3335,7 +3532,7 @@ const confirmClearLibrary = () => {
     sonItemArtist: {
       color: '#A99BBF',
       fontSize: 11,
-      marginTop: 4, 
+      marginTop: 4,
     },
     songItem: {
       flexDirection: 'row',
@@ -3391,50 +3588,54 @@ const confirmClearLibrary = () => {
       overflow: 'hidden',
     },
     vinylDisc: {
-      width: '72%',
+      width: '74%',
       aspectRatio: 1,
       borderRadius: 999,
-      backgroundColor: '#11101A',
-      borderWidth: 2,
-      borderColor: '#51466B',
+      backgroundColor: '#171322',
+      borderWidth: 1,
+      borderColor: '#76619D',
       alignItems: 'center',
       justifyContent: 'center',
-      overflow: 'hidden',
-      elevation: 12,
-      shadowColor: '#000000',
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.4,
-      shadowRadius: 12,
     },
     vinylGrooveOuter: {
       position: 'absolute',
-      width: '88%',
-      height: '88%',
+      width: '82%',
+      aspectRatio: 1,
       borderRadius: 999,
       borderWidth: 1,
-      borderColor: 'rgba(220, 200, 255, 0.22)',
+      borderColor: '#51436F',
     },
     vinylGrooveMiddle: {
       position: 'absolute',
       width: '72%',
       height: '72%',
       borderRadius: 999,
-      borderWidth: 1, 
+      borderWidth: 1,
       borderColor: 'rgba(220, 200, 255, 0.18)',
     },
     vinylGrooveInner: {
       position: 'absolute',
-      width: '56%',
-      height: '56%',
+      width: '62%',
+      aspectRatio: 1,
       borderRadius: 999,
-      borderWidth: 1, 
-      borderColor: 'rgba(220, 200, 255, 0.14)',
+      borderWidth: 1,
+      borderColor: '#403451',
+    },
+    vinylCenter: {
+      width: '34%',
+      aspectRatio: 1,
+      borderRadius: 999,
+      backgroundColor: '#7C3AED',
+      borderWidth: 2,
+      borderColor: '#A78BFA',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     vinylLabel: {
       width: '34%',
-      aspectRatio: 1, 
+      aspectRatio: 1,
       borderRadius: 999,
-      borderWidth: 2, 
+      borderWidth: 2,
       borderColor: '#C5A9FF',
       alignItems: 'center',
       justifyContent: 'center',
@@ -3447,8 +3648,10 @@ const confirmClearLibrary = () => {
     songTitle: {
       width: '100%',
       color: '#FFFFFF',
-      fontSize: 19,
-      fontWeight: 'bold',
+      fontSize: 20,
+      fontWeight: '700',
+      lineHeight: 25,
+      letterSpacing: 0.2,
       textAlign: 'left',
     },
     songArtist: {
@@ -3456,12 +3659,13 @@ const confirmClearLibrary = () => {
       fontSize: 14,
       fontWeight: '600',
       textAlign: 'left',
-      marginTop: 5,
+      marginTop: 6,
     },
     songAlbum: {
       width: '100%',
-      color: '#85859D',
+      color: '#9690AA',
       fontSize: 12,
+      fontWeight: '500',
       textAlign: 'left',
       marginTop: 4,
     },
@@ -3554,7 +3758,7 @@ const confirmClearLibrary = () => {
       marginTop: 20,
       marginBottom: 4,
     },
-    repeatButton: {
+    utilityButton: {
       width: 40,
       height: 40,
       borderRadius: 20,
@@ -3580,7 +3784,7 @@ const confirmClearLibrary = () => {
     },
     repeatButtonActive: {
       backgroundColor: '#51436F',
-      borderColor: '#A78BFA'
+      borderColor: '#A78BFA',
     },
     skipButton: {
       width: 42,
@@ -3628,15 +3832,14 @@ const confirmClearLibrary = () => {
       marginBottom: 10,
     },
     favoritePlayerButton: {
-      width: 46,
-      height: 46,
-      borderRadius: 23,
-      backgroundColor: '#302448',
-      borderWidth: 1,
-      borderColor: '#51436F',
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: 'transparent',
+      borderWidth: 0,
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: -8,
+      marginTop: 0,
     },
     favoritePlayerButtonText: {
       color: '#D8D5E5',
